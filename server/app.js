@@ -38,6 +38,10 @@ function makeDataStore(dataDir) {
         staff: (roster.staff || []).filter(keep),
       }
     },
+    // Outcome of the last hourly refresh (written by docker/refresh.py).
+    fetchStatus() {
+      try { return read('fetch_status.json') } catch { return null }
+    },
     states() {
       const roster = read('roster.json') || { staff: [] }
       return [...new Set((roster.staff || []).map(s => s.state).filter(Boolean))].sort()
@@ -141,6 +145,11 @@ export function createApp({ db, dataDir, distDir, secureCookies = process.env.CO
   app.get('/api/data', needLogin, (req, res) => {
     res.set('Cache-Control', 'no-store')
     res.json({ ...data.forUser(req.user), scope: isScoped(req.user.role) ? req.user.states : null })
+  })
+
+  app.get('/api/fetch-status', needLogin, (req, res) => {
+    res.set('Cache-Control', 'no-store')
+    res.json(data.fetchStatus() || { last_attempt: null })
   })
 
   // ---- user management (Super Admin)

@@ -55,10 +55,11 @@ if not TOKEN:
 
 # ---------------------------------------------------------------- helpers
 
-def kobo_get(url, raw=False, attempts=3):
+def kobo_get(url, raw=False, attempts=4):
     """GET from Kobo, retrying temporary failures (Kobo sometimes returns
-    502/503/504 or times out for a moment)."""
+    502/503/504, times out, or drops the connection mid-download)."""
     import time
+    from http.client import HTTPException
     from urllib.error import HTTPError, URLError
     req = Request(url, headers={"Authorization": f"Token {TOKEN}"})
     for n in range(1, attempts + 1):
@@ -69,7 +70,7 @@ def kobo_get(url, raw=False, attempts=3):
         except HTTPError as e:
             if e.code not in (429, 500, 502, 503, 504) or n == attempts:
                 raise
-        except (URLError, TimeoutError):
+        except (URLError, TimeoutError, ConnectionError, HTTPException):
             if n == attempts:
                 raise
         print(f"  Kobo request failed (attempt {n}/{attempts}), retrying...", file=sys.stderr)
@@ -208,13 +209,17 @@ OUTPUTS = {
 }
 
 
-def fetch_submissions():
-    rows, url = [], f"{KOBO_BASE}/api/v2/assets/{ASSET_UID}/data/?format=json&limit=1000"
+def fetch_submissions(handle):
+    """Pass each page of raw submissions to handle() as it arrives, so the
+    raw records never all sit in memory at once. Returns how many there were."""
+    n, url = 0, f"{KOBO_BASE}/api/v2/assets/{ASSET_UID}/data/?format=json&limit=1000"
     while url:
         page = kobo_get(url)
-        rows.extend(page.get("results", []))
+        batch = page.get("results", [])
+        handle(batch)
+        n += len(batch)
         url = page.get("next")
-    return rows
+    return n
 
 
 def clean(raw, who_by_id):
@@ -332,14 +337,19 @@ def main():
     who_by_id = {p["id"]: p.get("who", "") for p in staff}
 
     print(f"Fetching submissions for {ASSET_UID} ...")
-    raw = fetch_submissions()
-    print(f"  {len(raw)} raw submissions")
-    debug_first(raw)
+    rows, seen = [], []
 
-    rows = [x for x in (clean(r, who_by_id) for r in raw) if x]
+    def handle(batch):
+        if not seen and batch:
+            seen.append(True)
+            debug_first(batch)
+        rows.extend(x for x in (clean(r, who_by_id) for r in batch) if x)
+
+    total = fetch_submissions(handle)
+    print(f"  {total} raw submissions")
     rows.sort(key=lambda x: (x["date"], x["time"]))
-    print(f"  {len(rows)} valid rows ({len(raw) - len(rows)} dropped: no login or no date)")
-    if raw and not rows:
+    print(f"  {len(rows)} valid rows ({total - len(rows)} dropped: no login or no date)")
+    if total and not rows:
         print("  WARNING: 0 valid rows - check the DEBUG output against clean().", file=sys.stderr)
 
     write("data.json", {"fetched_at": fetched_at, "total": len(rows), "rows": rows})

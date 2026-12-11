@@ -53,6 +53,15 @@ test('data needs a login', async () => {
   assert.equal(r.status, 401)
 })
 
+test('refresh status needs a login and is served when signed in', async () => {
+  assert.equal((await client().call('GET', '/api/fetch-status')).status, 401)
+  const c = client()
+  await c.login('boss', 'boss-pass-1')
+  assert.equal((await c.call('GET', '/api/fetch-status')).body.last_attempt, null)
+  fs.writeFileSync(path.join(dataDir, 'fetch_status.json'), JSON.stringify({ last_attempt: 'now', ok: true, source: 'kobo' }))
+  assert.equal((await c.call('GET', '/api/fetch-status')).body.source, 'kobo')
+})
+
 test('wrong password is refused', async () => {
   const r = await client().login('boss', 'nope-nope')
   assert.equal(r.status, 401)
