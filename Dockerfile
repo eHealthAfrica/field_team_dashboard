@@ -21,6 +21,7 @@ COPY server/package.json server/package-lock.json ./server/
 RUN cd server && npm ci --omit=dev
 COPY server/ ./server/
 COPY fetch_data.py ./fetch_data.py
+COPY docker/refresh.py ./docker/refresh.py
 COPY --from=build /app/dist ./dist
 COPY --from=build /seed ./data
 COPY docker/start.sh /start.sh
